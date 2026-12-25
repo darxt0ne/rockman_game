@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="icon" href="data:,">
 <title>回路残响 · 灰盒手感原型</title>
 <style>
   html,body{margin:0;height:100%;background:#111;overflow:hidden;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#ddd;touch-action:none;-webkit-user-select:none;user-select:none}
@@ -28,6 +29,14 @@
   #start .dnote{color:#8fd3ff;font-size:13px;margin:0 0 6px;min-height:18px}
   #start .stages button.cur{border-color:#4fc3f7;color:#fff;background:#203048}
   #start .go{margin-top:16px;color:#4fc3f7;font-size:16px;animation:bl 1.2s infinite}
+  @media (max-width:510px),(max-height:490px){
+    #start .box{padding:8px;max-width:100%;box-sizing:border-box}
+    #start h1{font-size:20px}
+    #start .stages{gap:4px;margin:6px 0}
+    #start .stages button{padding:6px 4px;font-size:12px}
+    #start p{font-size:12px;line-height:1.45}
+    #start .go{margin-top:5px;font-size:14px}
+  }
   @keyframes bl{50%{opacity:.35}}
   #touch{position:fixed;inset:0;pointer-events:none;display:none;z-index:4}
   #pad{position:absolute;left:24px;bottom:24px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.15);pointer-events:auto}
@@ -55,11 +64,11 @@
   <h1>回路残响</h1>
   <div class="stages diffs"><button data-d="easy">轻松</button><button data-d="normal">普通</button><button data-d="hard">困难</button></div>
   <p class="dnote" id="dnote"></p>
-  <div class="stages"><button data-s="frost">第一关 · 冰封钟楼</button><button data-s="function">第二关 · 坐标荒原</button></div>
+  <div class="stages"><button data-s="frost">第一关 · 冰封钟楼</button><button data-s="function">第二关 · 坐标荒原</button><button data-s="rain">第三关 · 冻雨港</button></div>
   <p>移动 <span class="k">←→</span>/<span class="k">A D</span>　跳跃 <span class="k">Z</span>/<span class="k">K</span>/<span class="k">空格</span>（长按跳得更高，空中再按一次 = 二段跳）</p>
   <p>射击 <span class="k">X</span>/<span class="k">J</span>（长按蓄力）　冲刺 <span class="k">C</span>/<span class="k">L</span>/<span class="k">Shift</span></p>
   <p>贴墙按跳 = 蹬墙跳　冲刺中起跳 = 冲刺跳（保留速度）　<span class="k">↓</span>+跳 = 穿过薄平台</p>
-  <p>打败 Boss 拿芯片：<span class="k">Q</span> 霜钟（水 ⇄ 冰）　<span class="k">E</span> 磁暴（吸附金属倒着走）</p>
+  <p id="stageHint">打败 Boss 拿芯片：<span class="k">Q</span> 霜钟（水 ⇄ 冰）　<span class="k">E</span> 磁暴（吸附金属倒着走）</p>
   <p>测试用：数字键 <span class="k">1</span>~<span class="k">0</span> 直接传送到各存档点</p>
   <p><span class="k">Tab</span> 打开调参面板　<span class="k">R</span> 回到存档点　<span class="k">T</span> 从头开始　<span class="k">M</span> 静音　支持手柄</p>
   <div class="go">点击或按任意键开始</div>
@@ -579,11 +588,1068 @@ function drawFunctionBackground(cx, cy) {
 }
 
 // =====================================================================
+//  第三关「冻雨港」 · FROZEN MAN
+//  图上的箭头会吹出风道，左右送行、上下托举。风道里雨丝顺着箭头走。
+// =====================================================================
+const ROOM4 = { x0: 236, x1: 261, top: 9 };
+const ladders = [], springs = [], windLanes = [], bolts = [], hail = [];
+let rainOwned = false, rainOn = false;
+const boltCount = () => bolts.filter(b => b.taken).length;
+function buildRainStage() {
+  const flag = (x, y = 22) => checkpoints.push({ x: x * T, y: y * T });
+  const bolt = (x, y) => bolts.push({ x: x * T, y: y * T, taken: false });
+  const ladder = (x, top, bottom) => {
+    fill(x - 1, top, 2, 1, '-');
+    ladders.push({ x: x * T, top: top * T, bottom: bottom * T });
+  };
+  const spring = (x, y, height) => springs.push({ x: x * T, y: y * T, h: height * T, kick: 0 });
+  const wind = (x, end, y, dir, lift = false) =>
+    windLanes.push({ x: x * T, end: end * T, y: y * T, dir, lift });
+  fill(0, 22, W, 4); fill(0, 0, 1, 22);
+
+  // ① 斜雨、两座风机和钉坑。风向标先在平地上推一把。
+  flag(3);
+  sign_(3, 15, '冻雨港　·　每颗金螺丝修复 2 格装甲');
+  fill(11, 19, 4, 3); fill(15, 16, 4, 6); fill(19, 22, 5, 1, '^');
+  bolt(17, 14.5);
+  spawns.push(['flyer', 8, 16], ['walker', 27, 21], ['flyer', 30, 17]);
+  sign_(27, 15, '跟着箭头走，风会推你一把');
+  wind(30, 37, 22, 1);
+
+  // ② 按原图折返的三层检修塔，先钻塔底拿螺丝，再从右梯、左梯上屋顶。
+  flag(39);
+  sign_(37, 16, '↑ ↓ 爬梯　跳跃离梯');
+  fill(44, 17, 21, 1); fill(44, 12, 21, 1); fill(43, 7, 30, 1);
+  fill(43, 0, 1, 15); fill(65, 7, 1, 15);
+  ladder(46, 17, 22); ladder(63, 12, 17); ladder(46, 7, 12);
+  fill(53, 16, 1, 1, '^'); fill(52, 11, 1, 1, '^'); fill(56, 6, 3, 1, '^');
+  bolt(61, 20.8);
+  spawns.push(['walker', 58, 21], ['flyer', 56, 14], ['hopper', 58, 11], ['flyer', 53, 3]);
+  flag(68, 7);
+
+  // ③ 两门向上吐箭的炮，接一块弹簧。落回底部可反复起跳。
+  sign_(67, 4, '落到炮台左侧，等冰箭飞过');
+  spawns.push(['turret', 77, 21], ['turret', 81, 21]);
+  wind(75, 83, 22, -1);
+  sign_(83, 15, '踩弹簧 ↑　向右上栈桥');
+  spring(86, 22, 13); bolt(89.5, 9.5);
+  fill(91, 11, 13, 1, '-'); fill(101, 11, 3, 11);
+  flag(96, 11);
+  sign_(95, 6, '风桥　·　走进箭头，松开方向键也能过桥');
+  fill(104, 22, 21, 4, '.');
+  wind(102, 126, 11, 1, true);
+  fill(125, 11, 10, 11);
+  spawns.push(['walker', 132, 10]);
+
+  // ④ 从炮口的单发冰箭发展到分组落冰。中间的雨棚是安全的。
+  flag(140);
+  sign_(139, 15, '红线预警　·　落冰过后再跑');
+  for (const x of [147, 150, 153, 164, 167, 170, 173])
+    hail.push({ x: x * T, offset: x < 160 ? 0 : 1.35 });
+  fill(156, 17, 5, 1, '-'); bolt(158.5, 15.5);
+  spawns.push(['hopper', 177, 21]);
+
+  // ⑤ 断桥上的双簧接力。第二跳向右可够到气象台顶。
+  flag(180);
+  sign_(179, 15, '双簧接力　·　弹起后按住右，空中还能再跳');
+  spring(184, 22, 11); spring(198, 14, 10);
+  fill(188, 22, 31, 4, '.'); fill(190, 14, 12, 1, '-');
+  fill(204, 7, 15, 1, '-'); bolt(214, 5.5);
+  spawns.push(['turret', 216, 6], ['walker', 222, 21]);
+
+  // ⑥ 气象台核心
+  flag(229);
+  sign_(228, 15, '气象台　·　冻雨人');
+  fill(ROOM4.x0, 0, 2, 18); fill(ROOM4.x1 - 1, 0, 2, 18);
+  fill(ROOM4.x0 + 2, 0, ROOM4.x1 - ROOM4.x0 - 3, ROOM4.top);
+
+  // ⑦ 逆流试炼：逆风过海 → 关掉逆流，借上升气流 → 高空再反转。
+  flag(266);
+  sign_(263, 15, '按 Q 反转箭头，让风送你过海');
+  fill(271, 0, 24, 18); fill(273, 22, 21, 4, '.');
+  wind(272, 295, 22, -1, true);
+  flag(297);
+  sign_(296, 16, '按 Q 调到 ↑　乘风升起');
+  windLanes.push({ x: 300 * T, end: 306 * T, top: 9 * T, y: 22 * T, dir: -1, vertical: true });
+  fill(306, 10, 11, 12);
+  flag(311, 10);
+  sign_(307, 6, '最后一次反转 →');
+  fill(315, 0, 24, 6); fill(317, 22, 21, 4, '.');
+  wind(316, 339, 10, -1, true);
+  fill(338, 10, W - 338, 12);
+  fill(W - 2, 0, 2, 22);
+  GOAL = { x: 342 * T, y: 6 * T, w: 2 * T, h: 4 * T };
+}
+function toggleRain() {
+  if (!rainOwned || player.dead) return;
+  rainOn = !rainOn;
+  sfx(rainOn ? 'magOn' : 'magOff');
+  puff(player.x + 6, player.y + 14, 12, { color: '#74ffef', smax: 105 });
+  showMsg(rainOn ? '逆流 · 风向反转' : '逆流 · 风向复原', '', 0.85);
+}
+
+// 爬梯走单独的竖向路径，仍能蓄力、射击、受伤。离梯瞬间允许起跳。
+function rainClimb(p, dt, ctrl) {
+  const dir = +held('down') - +held('up'), feet = p.y + p.h;
+  if (!ctrl || p.dashing > 0 || p.dashBuf > 0 || p.jumpBuf > 0) {
+    if (p.ladder) { p.ladder = null; p.coyote = P.coyote; p.ladderLock = 0.24; }
+    return;
+  }
+  if (p.ladderLock > 0) { p.ladderLock -= dt; return; }
+  if (!p.ladder && dir) {
+    p.ladder = ladders.find(l => Math.abs(l.x - p.x - p.w / 2) <= T &&
+      (dir < 0 ? feet > l.top && feet <= l.bottom : feet >= l.top && feet < l.bottom));
+  }
+  if (!p.ladder) return;
+  const l = p.ladder;
+  p.x = l.x - p.w / 2; p.y = clamp(feet + dir * 95 * dt, l.top, l.bottom) - p.h;
+  p.vx = p.vy = p.spinT = p.drop = 0;
+  p.wallSliding = p.dashJump = p.jumping = false;
+  p.airJumps = P.airJumps; p.airDash = 1;
+  if (p.y + p.h === l.top || p.y + p.h === l.bottom) p.ladder = null;
+}
+const windDir = lane => rainOn ? -lane.dir : lane.dir;
+function rainMotion(p, dt) {
+  if (p.ladder) { p.vx = p.vy = 0; return; }
+  const x = p.x + p.w / 2, feet = p.y + p.h;
+  for (const lane of windLanes) {
+    if (x < lane.x || x >= lane.end) continue;
+    const dir = windDir(lane);
+    if (lane.vertical) {
+      if (feet >= lane.top && feet < lane.y + 2) {
+        p.dashing = 0; p.jumping = false;
+        p.vy = dir * 188;
+      }
+    } else if (feet > lane.y - 4 * T && feet <= lane.y + T) {
+      if (lane.lift) {
+        // 整股气流托住脚底。逆风时冲刺也不能越过，反转后可以随风滑行。
+        p.vx = dir * 215;
+        p.vy = clamp((lane.y - 4 - feet) * 9, -160, 160);
+        p.dashing = 0; p.jumping = false;
+      } else moveX(p, dir * 62 * dt);
+    }
+  }
+}
+function updateRainStage(dt) {
+  const p = player, feet = p.y + p.h, x = p.x + p.w / 2;
+  if (p.dead) return;
+  for (const s of springs) {
+    s.kick = Math.max(0, s.kick - dt);
+    if (p.onGround && feet === s.y && x >= s.x && x <= s.x + 3 * T) {
+      p.vy = -jumpVel(s.h); p.onGround = p.jumping = p.dashJump = false;
+      p.coyote = p.dashing = 0; p.airJumps = P.airJumps; p.airDash = 1;
+      s.kick = 0.3; p.sx = 0.8; p.sy = 1.3;
+      puff(x, feet, 10, { color: '#9bffe9', angle: -Math.PI / 2, spread: 0.7 });
+      sfx('jump2'); sfx('clank');
+    }
+  }
+  for (const b of bolts) {
+    if (b.taken || Math.abs(x - b.x) > 13 || p.y > b.y + 8 || feet < b.y - 8) continue;
+    b.taken = true;
+    p.hp = Math.min(MAXHP, p.hp + 2);
+    sfx('ding'); puff(b.x, b.y, 14, { color: '#ffd766', smax: 110 });
+    showMsg('金螺丝　' + boltCount() + ' / ' + bolts.length, '', 0.9);
+  }
+  for (const h of hail) {
+    const t = (runTime * DIFF.bossSpeed + h.offset) % 2.7;
+    h.warn = t < 0.86;
+    h.y = t >= 0.86 && t < 1.46 ? 10 * T + (t - 0.86) * 320 : null;
+    if (h.y !== null && Math.abs(x - h.x) < 10 && p.y < h.y + 9 && feet > h.y - 9) hurtPlayer(3, h.x);
+  }
+}
+
+// 跑动的箭头、弹簧和梯子。箭头的眼睛、脚和所吹出的雨线同步转向。
+function drawRainMachines() {
+  ctx.save();
+  const ink = '#08172e', pale = '#dcffff', gold = '#ffc148';
+  const r = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
+  // 起点的低矮进风口和圆形涡轮，风叶跟着天气转向。
+  if (cam.x < 19 * T) {
+    const x = 17 * T, y = 18 * T + 9;
+    r(11 * T + 10, 20 * T, 44, 24, ink);
+    for (let j = 0; j < 4; j++) {
+      r(11 * T + 13, 20 * T + 3 + 5 * j, 38, 3, '#315c75');
+      r(11 * T + 13, 20 * T + 3 + 5 * j, 38, 1, '#84aab8');
+    }
+    for (let j = -21; j <= 21; j++) {
+      const w = Math.floor(Math.sqrt(21 * 21 - j * j));
+      r(x - w, y + j, w * 2 + 1, 1, j < 0 ? '#6495aa' : '#345471');
+      if (w > 3) r(x - w + 3, y + j, 2 * w - 5, 1, ink);
+    }
+    for (let i = 0; i < 5; i++) for (let j = 3; j < 16; j++) {
+      const a = i * 2 * Math.PI / 5 + j * 0.04 + time * (rainOn ? 2 : -2);
+      r(x + j * Math.cos(a) - 2, y + j * Math.sin(a) - 2, 5, 5, j > 13 ? '#86d4db' : '#326080');
+    }
+    r(x - 5, y - 5, 11, 11, ink); r(x - 3, y - 3, 7, 7, gold); r(x - 1, y - 1, 3, 3, pale);
+  }
+  function arrow(x, y, dx, dy) {
+    const lit = dx < 0 || dy > 0 ? gold : '#5fffe3';
+    ctx.save(); ctx.translate(Math.round(x), Math.round(y + Math.sin(time * 4) * 2));
+    ctx.scale(dx || 1, 1);
+    for (const d of [-1, 1]) {
+      const step = Math.round(2 * Math.sin(time * 9) * d);
+      r(d * 6 - 1, 5, 3, 10 + step, ink); r(d * 6, 6, 1, 9 + step, '#86b2c1');
+      r(d * 6 - 3, 13 + step, 8, 5, ink); r(d * 6 - 2, 14 + step, 6, 2, lit);
+    }
+    ctx.save();
+    if (dy) ctx.rotate(dy * Math.PI / 2);
+    r(-16, -7, 21, 15, ink);
+    for (let j = -13; j <= 13; j++) r(3, j, 15 - Math.abs(j), 1, ink);
+    r(-14, -5, 20, 11, lit); r(-14, -5, 19, 2, pale);
+    for (let j = -10; j <= 10; j++) {
+      r(5, j, 10 - Math.abs(j), 1, lit);
+      r(14 - Math.abs(j), j, 1, 1, j <= 0 ? pale : '#168ba2');
+    }
+    ctx.restore();
+    for (const sx of [-4, 1]) { r(sx, -2, 3, 5, ink); r(sx + 1, -2, 1, 1, pale); }
+    ctx.restore();
+  }
+  for (const l of ladders) {
+    if (!onScreen(l.x, l.top, 1, l.bottom - l.top, 20)) continue;
+    for (const x of [l.x - 11, l.x + 7]) {
+      r(x, l.top - 5, 5, l.bottom - l.top + 5, ink);
+      r(x + 1, l.top - 4, 3, l.bottom - l.top + 4, '#a56038');
+      r(x + 1, l.top - 4, 1, l.bottom - l.top + 4, gold);
+    }
+    for (let y = l.top; y < l.bottom; y += 8) {
+      r(l.x - 9, y, 19, 4, ink); r(l.x - 9, y + 1, 19, 2, '#d88836'); r(l.x - 9, y + 1, 19, 1, '#ffe492');
+    }
+    for (const y of [l.top, l.bottom]) for (const x of [l.x - 11, l.x + 7]) r(x, y - 4, 5, 4, '#ffdc63');
+  }
+  for (const lane of windLanes) {
+    if (!onScreen(lane.x, 0, lane.end - lane.x, H * T, 30)) continue;
+    const dir = windDir(lane), width = lane.end - lane.x;
+    const green = lane.vertical ? dir < 0 : dir > 0;
+    const color = green ? '#6efce6' : '#ffbc50';
+    ctx.save();
+    const top = lane.vertical ? lane.top : lane.y - 48;
+    const height = lane.y - top;
+    ctx.beginPath(); ctx.rect(lane.x, top, width, height); ctx.clip();
+    r(lane.x, top, width, height, color + '14');
+    for (let i = 0; i < width * height / 260; i++) {
+      const m = time * (98 + hash2(i, 5) * 64) * dir;
+      const dx = lane.vertical ? 0 : m, dy = lane.vertical ? m : 0;
+      const x = lane.x + ((width * hash2(i, 13) + dx) % width + width) % width;
+      const y = top + ((height * hash2(i, 9) + dy) % height + height) % height;
+      r(x, y, lane.vertical ? 1 : 12, lane.vertical ? 10 : 1, color + '80');
+    }
+    for (let i = 0; i < (lane.vertical ? height : width) / 34; i++) {
+      const k = 34 * i + (time * 56 % 34);
+      for (let d = -4; d <= 4; d++) {
+        const u = dir * (k - Math.abs(d));
+        if (lane.vertical) r(lane.x + width / 2 + d, (dir > 0 ? top : lane.y) + u, 1, 2, color);
+        else r((dir > 0 ? lane.x : lane.end) + u, lane.y - 5 + d, 2, 1, color);
+      }
+    }
+    ctx.restore();
+    if (lane.vertical) arrow(lane.x + width / 2, lane.y - 58, 0, dir);
+    else arrow(lane.x + 32, lane.y - (lane.lift ? 29 : 61), dir, 0);
+  }
+  for (const s of springs) {
+    if (!onScreen(s.x, s.y, 48, 12, 75)) continue;
+    const x = s.x + 24, y = s.y - Math.round(s.kick * 44);
+    r(x - 24, s.y + 1, 48, 13, ink);
+    for (let i = 0; i < 3; i++) {
+      const v = y + 3 + (s.y + 9 - y) * i / 3;
+      r(x - 12, v, 24, 3, '#326592'); r(x - 10, v, 20, 1, '#a5ffff');
+    }
+    r(x - 23, y - 3, 46, 7, ink); r(x - 21, y - 2, 42, 4, '#22beac'); r(x - 20, y - 2, 40, 1, pale);
+    for (let i = -1; i <= 1; i++) r(x + 13 * i - 3, y - 1, 6, 2, gold);
+    arrow(x, s.y - 50, 0, -1);
+  }
+  for (const b of bolts) {
+    if (b.taken || !onScreen(b.x, b.y, 1, 1, 20)) continue;
+    const x = b.x, y = b.y + Math.round(2 * Math.sin(time * 4 + x));
+    r(x - 5, y - 4, 10, 13, ink); r(x - 8, y - 9, 16, 8, ink);
+    r(x - 6, y - 8, 12, 5, '#e68025'); r(x - 6, y - 8, 12, 3, gold);
+    r(x - 5, y - 8, 8, 1, '#fffac2'); r(x - 1, y - 8, 3, 3, '#93432e');
+    r(x - 3, y - 2, 6, 9, '#d58537');
+    for (let j = -1; j <= 5; j += 3) { r(x - 4, y + j, 4, 2, gold); r(x, y + j - 1, 4, 2, '#fff395'); }
+    const k = Math.round(1.5 + 1.4 * Math.sin(time * 7));
+    r(x + 9 - k, y - 10, 2 * k + 1, 1, pale); r(x + 9, y - 10 - k, 1, 2 * k + 1, pale);
+  }
+  for (const h of hail) {
+    if (!onScreen(h.x, 0, 1, H * T, 20)) continue;
+    if (h.warn) {
+      r(h.x - 6, 10 * T, 12, 12 * T, '#ff4a493d');
+      for (let y = 10 * T; y < FLOOR_Y; y += 8) r(h.x - 1, y, 2, 5, '#ffae93');
+      r(h.x - 8, FLOOR_Y - 3, 16, 3, '#ff6d5d');
+    }
+    if (h.y != null || h.warn) {
+      const y = h.y == null ? 10 * T : h.y;
+      for (let i = 0; i < 5; i++) {
+        r(h.x - i - 1, y - 9, 2, 19 - i * 3, pale);
+        r(h.x + i, y - 9, 1, 19 - i * 3, i < 3 ? '#5ae7fc' : '#368ecf');
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawPortExit() {
+  const { x, y, w, h } = GOAL;
+  const lamp = goalReached ? '#90ffae' : '#78f8ff';
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = '#0a162d'; ctx.fillRect(-4, -5, w + 8, h + 5);
+  ctx.fillStyle = '#3d6584'; ctx.fillRect(-2, -3, w + 4, h + 3);
+  ctx.fillStyle = '#112d47'; ctx.fillRect(2, 0, w - 4, h);
+  for (let i = 0; i < h; i += 5) {
+    ctx.fillStyle = '#23465e'; ctx.fillRect(3, i, w - 6, 2);
+  }
+  ctx.fillStyle = lamp;
+  for (const dx of [0, w - 2]) ctx.fillRect(dx, 2, 2, h - 2);
+  for (let d = -5; d <= 5; d++) {
+    const k = w / 2 + Math.round(2 * Math.sin(time * 5)) - Math.abs(d);
+    ctx.fillRect(k, 32 + d, 3, 1); ctx.fillRect(k + 6, 32 + d, 3, 1);
+  }
+  ctx.fillStyle = '#0a162d'; ctx.fillRect(0, -14, w, 13);
+  ctx.fillStyle = lamp; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
+  ctx.fillText(goalReached ? 'CLEAR' : 'EXIT', w / 2, -5);
+  ctx.restore();
+}
+
+// 冻雨港：两层循环远景，地形按边缘覆冰。大部分细节只在进关时绘制一次。
+function buildRainArt() {
+  const make = (w, h, paint) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    const rect = (x, y, w, h, col) => {
+      g.fillStyle = col; g.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+    };
+    const line = (x, y, dx, dy, col, size = 1) => {
+      const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
+      for (let i = 0; i <= n; i++) rect(x + dx * i / n, y + dy * i / n, size, size, col);
+    };
+    paint(rect, line, g, w, h);
+    return c;
+  };
+  // 铆接钢板、散热栅与斜纹防撞条
+  const steel = '#101e32', edge = '#3e6481', rim = '#76cdda', gold = '#f9af4a';
+  levelCv = make(W * T, H * T, (r, line) => {
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const c = map[j][i], x = i * T, y = j * T, h = hash2(i, j);
+      if (c === '^') {
+        r(x, y + 14, T, 2, '#572643');
+        for (const u of [x + 3, x + 11]) for (let a = 0; a < 4; a++) {
+          r(u - a, y + 3 + 3 * a, 1, 11 - 3 * a, a ? '#ff957f' : '#fff0ca');
+          r(u + a + 1, y + 3 + 3 * a, 1, 11 - 3 * a, a ? '#af3451' : '#ec4559');
+        }
+        continue;
+      }
+      const thin = c === '-';
+      if (!thin && c !== '#') continue;
+      const l = tileAt(i - 1, j) !== c, b = tileAt(i + 1, j) !== c;
+      const top = thin || tileAt(i, j - 1) !== '#';
+      const bottom = thin || tileAt(i, j + 1) !== '#';
+      if (!thin) {
+        r(x, y, 16, 16, '#0b1529');
+        r(x, y + 1, 15, 14, h > 0.5 ? '#203652' : '#1b3049');
+        r(x, y + 1, 15, 1, '#34516c');
+        if (l || b) {
+          const u = l ? x : x + 10;
+          r(u, y, 6, 16, steel); r(u, y + 1, 5, 14, '#2c4e68'); r(l ? x : x + 15, y, 1, 16, '#6491ad');
+          for (const v of [y + 3, y + 12]) r(u + 2, v, 2, 1, '#72a1b2');
+        } else if (h < 0.3) {
+          for (let a = 4; a < 14; a += 3) { r(x + 3, y + a, 10, 2, '#0c1a2d'); r(x + 3, y + a + 2, 10, 1, '#38546d'); }
+        } else {
+          r(x + 2, y + 3, 11, 10, steel); r(x + 3, y + 4, 9, 8, '#192a43');
+          line(x + 4, y + 10, 6, -6, '#233f59', 2);
+          r(x + 1, y + 2, 1, 1, edge); r(x + 13, y + 13, 1, 1, edge);
+        }
+        if (bottom) r(x, y + 13, 16, 3, steel);
+      }
+      if (top) {
+        r(x, y, 16, thin ? 5 : 11, '#0a1627');
+        if (!thin) {
+          r(x, y + 4, 16, 6, '#2e506b'); r(x + 1, y + 5, 14, 4, steel);
+          if (l || b) for (let a = 0; a < 4; a++) for (let n = 1; n < 15; n++) {
+            if ((n + a) % 6 < 3) r(x + n, y + 5 + a, 1, 1, gold);
+          } else {
+            r(x + 2, y + 6, 2, 2, edge); r(x + 12, y + 6, 2, 2, edge);
+            if (i % 4 === 1) { r(x + 5, y + 6, 6, 2, '#d87237'); r(x + 6, y + 6, 4, 1, '#ffda74'); }
+          }
+        }
+        r(x, y, 16, 3, rim); r(x, y, 16, 1, '#d4fffe'); r(x, y + 3, 16, 1, '#32748c');
+        for (let n = 0; n < 16; n++) if ((x + n) % 11 < 3) line(x + n, y + 1, -2, 2, '#9feaea');
+      }
+      if (bottom) for (let a = 1; a < 16; a += 3) {
+        const len = Math.floor(hash2(x + a, j) * 10) - 3;
+        if (len > 0) {
+          const v = y + (thin ? 4 : 15);
+          r(x + a, v, 1, len, '#6cb6ca'); r(x + a + 1, v, 1, len >> 1, '#37708c');
+          r(x + a, v + len, 1, 1, '#b1e8ee');
+        }
+      }
+    }
+  });
+  doorCv = make(T, T, (r, line) => {
+    r(0, 0, 16, 16, steel); r(1, 0, 14, 15, edge); r(2, 1, 12, 13, '#274461');
+    r(4, 2, 8, 11, steel);
+    for (const y of [3, 8]) { line(5, y, 2, 2, gold, 2); line(8, y + 2, 2, -2, gold, 2); }
+  });
+  // 寒潮压境，冰川的亮面朝海。山脊的采样首尾相接。
+  farCv = make(1024, 288, (r, line, g, w, h) => {
+    const sky = g.createLinearGradient(0, 30, 0, 180);
+    sky.addColorStop(0, '#0a122c'); sky.addColorStop(0.46, '#153f60'); sky.addColorStop(1, '#5faab5');
+    r(0, 0, w, h, sky);
+    for (let i = 0; i < 120; i++) {
+      const x = hash2(i, 8) * w, y = 32 + hash2(i, 12) * 100;
+      for (let j = 0; j < 8; j++) {
+        const dx = hash2(i, j) * 70;
+        for (const u of [x, x - w]) r(u + dx, y + hash2(i, j + 7) * 6 - dx / 10, 4 + hash2(j, i) * 42, 1 + j % 3, '#091a331b');
+      }
+    }
+    for (let layer = 0; layer < 2; layer++) for (let x = 0; x < w; x++) {
+      const height = k => {
+        const cell = Math.floor(x / k), f = x / k - cell;
+        return lerp(hash2(cell, layer + k), hash2((cell + 1) % (w / k), layer + k), f);
+      };
+      const y = Math.floor((layer ? 115 : 84) + 57 * height(64) + 22 * height(16) + 7 * height(4) + 3 * height(1));
+      const shadow = hash2(x >> 6, 42) > hash2(((x >> 6) + 1) % 16, 42);
+      r(x, y, 1, h, layer ? '#214360' : '#305b77');
+      const depth = (shadow ? 24 : 8) * height(16) + 6 * height(4);
+      r(x, y, 1, depth, layer ? (shadow ? '#396583' : '#2a526d') : (shadow ? '#6497a7' : '#427896'));
+      r(x, y, 1, 1 + 2 * height(4), layer ? '#4b8196' : '#79b5bc');
+    }
+    const mist = g.createLinearGradient(0, 145, 0, 195);
+    mist.addColorStop(0, '#6fbec300'); mist.addColorStop(1, '#5697a8');
+    r(0, 145, w, h, mist);
+  });
+  // 码头吊车、气象天线和栈桥。水中倒影按行采样并错位。
+  midCv = make(896, 288, (r, line, g, w, h) => {
+    const metal = '#142d47', blue = '#20445e', light = '#62a4b2', lamp = '#f6b668', sea = 191;
+    for (let x = 0; x < w; x += 16) {
+      const y = sea - 7 - Math.floor(hash2(x, 7) * 20);
+      r(x, y, 16, sea - y, x % 32 ? '#1c3a53' : '#1f445d'); r(x, y, 16, 1, '#548399');
+      if (hash2(x, 5) < 0.5) { r(x + 6, y - 8, 6, 8, blue); r(x + 6, y - 8, 6, 1, light); }
+      for (let i = 2; i < 15; i += 4) r(x + i, y + 4, 2, 2, hash2(x, i) < 0.25 ? '#edab69' : '#356580');
+    }
+    for (const x of [60, 387, 623]) {
+      const y = x === 387 ? 114 : 129;
+      r(x - 7, y, 14, 58, metal); r(x - 3, y + 8, 7, 45, blue);
+      line(x - 3, y + 23, -24, 42, metal, 5); line(x + 2, y + 23, 24, 42, metal, 5);
+      r(x - 26, y, 86, 4, metal); r(x - 26, y, 86, 1, light);
+      r(x - 24, y + 4, 15, 8, metal); r(x + 7, y + 3, 11, 10, metal); r(x + 11, y + 5, 6, 3, lamp);
+      line(x - 8, y, 9, -25, metal, 2); line(x + 9, y, -8, -25, metal, 2);
+      line(x - 26, y, 27, -25, metal); line(x + 1, y - 25, 55, 25, metal);
+      r(x + 1, y - 27, 2, 2, '#ff7957'); r(x + 46, y + 4, 1, 25, metal); r(x + 53, y + 4, 1, 25, metal);
+      r(x + 37, y + 29, 24, 12, blue); r(x + 37, y + 29, 24, 1, light);
+      for (let i = 39; i < 61; i += 3) r(x + i, y + 31, 1, 9, metal);
+    }
+    for (const x of [261, 782]) {
+      const y = x === 261 ? 108 : 84;
+      r(x - 8, y + 6, 16, sea - y - 6, metal); r(x - 6, y + 7, 4, sea - y - 7, blue);
+      for (let j = 23; j < sea - y; j += 16) {
+        r(x - 14, y + j, 28, 4, metal); r(x - 14, y + j, 28, 1, '#4c7185'); r(x + 5, y + j + 4, 1, 3, lamp);
+      }
+      line(x - 34, y - 17, 49, -10, blue); line(x + 34, y + 11, -19, -38, blue);
+      line(x, y + 5, 15, -32, metal, 2); r(x + 14, y - 28, 5, 4, lamp);
+      for (let u = -34; u <= 34; u++) {
+        const v = y + u * 0.42 - 3, d = 1 - u * u / 1156;
+        r(x + u, v, 1, 1 + d * 19, metal); r(x + u, v, 1, 1 + d * 7, '#2d5673');
+        r(x + u, v, 1, 1, light);
+        if (!(u % 7)) line(x + u, v + 1, 0, 2 + d * 15, blue);
+      }
+    }
+    for (let x = 0; x < w; x += 64) {
+      const y = sea - 32 - (x % 128 ? 0 : 17);
+      for (let a = 0; a < 64; a++) r(x + a, y + ((x % 128 ? -17 : 17) + 27 * (1 - a / 64)) * a / 64, 1, 1, metal);
+      r(x, y, 2, sea - y, metal); r(x, y - 1, 2, 2, lamp);
+      r(x, sea - 10, 64, 10, metal); r(x + 1, sea - 9, 62, 1, blue);
+      for (let a = 5; a < 64; a += 12) r(x + a, sea - 6, 4, 2, hash2(x, a) < 0.3 ? lamp : '#27516e');
+    }
+    r(0, sea, w, h - sea, '#102940'); r(0, sea, w, 1, '#43879e');
+    for (let y = 1; y < h - sea; y++) {
+      const dx = Math.floor((hash2(3, y) - 0.5) * (6 + y / 3));
+      g.globalAlpha = 0.65 * (1 - y / 98);
+      g.drawImage(g.canvas, 0, sea - 1 - y, w, 1, dx, sea + y, w, 1);
+      g.globalAlpha = 1;
+      for (let j = 0; j < 24; j++) r(w * hash2(j, y), sea + y, 1 + hash2(y, j) * 9, 1, y < 40 ? '#498ca351' : '#39759933');
+    }
+  });
+}
+
+function drawRainBackground(cx, cy) {
+  ctx.fillStyle = '#102940'; ctx.fillRect(cx - 2, cy - 2, viewW + 4, VIEW_H + 4);
+  drawLayer(farCv, 0.12, 0.18, cx, cy, 0);
+  drawLayer(midCv, 0.38, 0.26, cx, cy, 0);
+}
+
+function drawRainWeather(cx, cy, rdt, wind = -1) {
+  // 斜雨受风向影响，翻转时保留每滴雨的位置。
+  const rain = drawRainWeather;
+  rain.drift = (rain.drift || 0) + rdt * wind * 79;
+  const wrap = (v, n) => (v % n + n) % n;
+  ctx.save();
+  for (let z = 1; z <= 2; z++) {
+    ctx.fillStyle = z === 1 ? '#a4d7e742' : '#c2f1ff62';
+    for (let i = 0; i < viewW * 0.36 / z; i++) {
+      const x = cx + wrap(hash2(i, z + 23) * viewW + (rain.drift - cx * 0.4) * z, viewW + 8) - 4;
+      const y = cy + wrap(hash2(i, z + 26) * VIEW_H + (time * 195 - cy * 0.4) * z, VIEW_H + 16) - 8;
+      for (let a = 0; a < 2 * z; a++) ctx.fillRect(Math.round(x + a * wind), Math.round(y) + a * 2, 1, 2);
+    }
+  }
+  ctx.fillStyle = '#b8f5f8a8';
+  for (let i = Math.floor(cx / T); i <= (cx + viewW) / T; i++) {
+    for (let j = Math.floor(cy / T); j <= (cy + VIEW_H) / T; j++) {
+      const c = tileAt(i, j);
+      if ((c !== '#' && c !== '-') || tileAt(i, j - 1) === '#') continue;
+      const t = time * 2.1 + hash2(i, j), k = t % 1;
+      if (k >= 0.42) continue;
+      const x = i * T + Math.floor(hash2(i, Math.floor(t)) * T), y = j * T - 1;
+      const dx = 1 + Math.floor(k * 9), dy = Math.round(63 * k * (0.42 - k));
+      ctx.fillRect(x - dx, y - dy, 1, 1); ctx.fillRect(x + dx, y - dy, 1, 1);
+      ctx.fillRect(x - dx, y, dx * 2, 1);
+    }
+  }
+  ctx.restore();
+}
+
+// 冻雨港的机械小怪。只在进入本关时把零件拼成像素帧，受击闪白复用同一轮廓。
+let rainSprites;
+function makeRainSprites() {
+  const pal = {
+    '#':'#0b1024', n:'#202341', s:'#455374', t:'#839abe', b:'#bfe6fa', w:'#f4ffff',
+    y:'#fff695', a:'#ffbf38', o:'#f37624', d:'#ad4226', e:'#60283a',
+    p:'#ffb4ac', r:'#ff5067', m:'#c42358', v:'#76224e',
+    c:'#66efff', i:'#4e9cfa', f:'#7665da', l:'#cfb4ff', h:'#463985',
+    g:'#bdf76a', k:'#64c74f', j:'#278866', u:'#175862'
+  };
+  const colors = {};
+  for (const key in pal) colors[key] = rgb(pal[key]);
+  function part(w, h, paint) {
+    const normal = pixelCanvas(w, h, put => paint((x, y, ...rows) => {
+      rows.forEach((line, j) => {
+        for (let i = 0; i < line.length; i++) if (line[i] !== '.') put(x + i, y + j, colors[line[i]]);
+      });
+    }));
+    return [normal, tintCanvas(normal, 'rgba(255,255,255,0.95)')];
+  }
+  const frames = paint => Array.from({length: 4}, (_, f) => part(28, 24, stamp => paint(stamp, f)));
+
+  // 螺丝兵：帽槽随脚步旋转，螺纹在两只靴子之间伸缩。
+  const walker = frames((stamp, f) => {
+    const bob = f % 2;
+    stamp(6, 17, '..############..', '##ssttttttssnn##', '.#tsn#....#stn#.', '.####......####.');
+    for (const side of [-1, 1]) {
+      const offset = [2, 0, -2, 0][f] * side;
+      stamp(10 + 5 * side + offset, 18 - (f === (side === 1 ? 1 : 3) ? 1 : 0),
+        '..###...', '.#tsn#..', '.#osn##.', '#yaooon#', '#dnnnne#', '.######.');
+    }
+    stamp(8, 13 + bob, '..########..', '.#stbbtsn#..', '#wbbtssstb#.',
+      '.#ssbtbbts#.', '.#wbbtsnn#..', '..#ssbtts#..', '...######...');
+    stamp(4, 5 + bob,
+      '...##############...',
+      '..#wyyyyyyyyyaaao#..',
+      '.#wyaaaaaaaaoooodd#.',
+      '#yaoooooooodddddde#.',
+      '#aod###############.',
+      '#od#stsn##ay##yy##d#',
+      '.#d#snns##yy##ay##d#',
+      '..#e#ssn##oa##oo#e#.',
+      '...#e###########e#..',
+      '....#oaaaooooodd#...',
+      '.....###########....');
+    stamp(9 + [0, 3, 7, 3][f], 6 + bob, '##', 'n#', 's#');
+  });
+
+  // 弹簧手套：两指张开，预备扑击时攥紧、收起底部弹簧。
+  const hopper = frames((stamp, f) => {
+    const rise = [2, 3, 0, 1][f];
+    stamp(8, 17, '..########..', '.#tssbbbts#.', '..#wwtsnn#..',
+      '.#ntttbbw#..', '.#bbtsnnn#..', '#stttttttts#', '############');
+    const gap = [1, 0, 2, 1][f];
+    stamp(8 - gap, rise + 1, '.####.', '#wppr#', '#wrrm#', '#prrm#', '.#rrrm#', '.#rrrm#', '..#rrrm#');
+    stamp(13 + gap, rise, '..####.', '.#wppm#', '.#prrm#', '.#rrrm#', '#prrm#.', '#rrrm#.', '#rrrm#.');
+    stamp(5, 6 + rise,
+      '...#prrrrrrrrm#...',
+      '..#wprrrrrrrrm###.',
+      '.#wrrmmvvvvvm#wpr#',
+      '.#prm#########prm#',
+      '#prr#n#######n#rm#',
+      '#rrm#n#wy##wy##m#.',
+      '#rrm#n#ya##ya#mv#.',
+      '.#rmv########mv#..',
+      '..#mrrrrrrrmmv#...',
+      '...###########....',
+      '..#wbbyyaaaats#...',
+      '..#tttaoooodss#...',
+      '...###########....');
+  });
+
+  // 雪花飞贼：六支冰晶随悬停收放，中心是带有护目镜的圆脸。
+  const flyer = frames((stamp, f) => {
+    const lift = [0, -1, 0, 1][f];
+    for (const side of [-1, 1]) {
+      const branch = (x, y, ...rows) => {
+        if (side === 1) stamp(14 + x, y, ...rows);
+        else stamp(14 - x - rows[0].length, y, ...rows.map(row => row.split('').reverse().join('')));
+      };
+      branch(3, 2 + lift, '....#..', '..#w#.#', '..#wwc#', '.#bci#.', '#bfh#..', '#fh#...');
+      branch(6, 8 + lift * 2, '....##..', '...#bw#.', '.##bci##', '#cbwwwc#', '#fhii##.', '.###....');
+      branch(2, 14 - lift, '#fh#...', '.#lc#..', '..#wb#.', '..#icb#', '.#c#ii#', '.##.##.');
+    }
+    stamp(6, 5,
+      '.....######.....',
+      '...##wwwwbc##...',
+      '..#wbcccllllf#..',
+      '.#wclllfffffh#..',
+      '.#clffh######h#.',
+      '#blfh#nnnnnnnn#.',
+      '#cffh#n#ay##ay#.',
+      '#ifhh#n#yy##yy#.',
+      '.#ifh#nn##nn###.',
+      '.#iffh#######h#.',
+      '..#iifffflllf#..',
+      '...#hibcccli#...',
+      '....########....');
+  });
+
+  // 吐箭炮台：圆脸朝向玩家，箭头变亮时即将发射。
+  const turret = frames((stamp, f) => {
+    stamp(4, 6,
+      '......########......',
+      '....##bwwwwbbt##....',
+      '...#wttsssssssst#...',
+      '..#bstnyyyyyyanst#..',
+      '.#wgggggkkkkkkkkjj#.',
+      '.#ygkkkkkkkjjjjjuu#.',
+      '#ygkj############uu#',
+      '#gkj#snnnnnnnnnnn#u#',
+      '#kju#ntn#by###by##u#',
+      '#kju#nsn#ya###ya##u#',
+      '.#ju#nnn#aa###aa##u#',
+      '.#juu############u#.',
+      '..#jjukkgggggkkju#..',
+      '...#uujjjjjjjjuu#...',
+      '..###nnnnnnnnnn###..',
+      '.#tttssttttttssttt#.',
+      '#ssnssnssnssnssnsns#',
+      '####################');
+    if (f & 1) stamp(12, 14, 'nnnnnnnnn', '#yy####yy', 'nnnnnnnnn');
+    if (f >= 2) stamp(10, 9, 'yyyyyyyy', 'rrrrrrrr');
+  });
+  const barrel = [false, true].map(lit => part(16, 9, stamp => {
+    stamp(0, 0,
+      '........###.....',
+      '........#py##...',
+      '.########prao##.',
+      '#wbbttssnprraao#',
+      '#tssnntnnrraayo#',
+      '#nssnnsnnmrrrao#',
+      '.########prao##.',
+      '........#py##...',
+      '........###.....');
+    if (lit) stamp(9, 2, 'wwy', 'wwyyy', 'wwwwwy', 'wwyyy', 'wwy');
+  }));
+  return { walker, hopper, flyer, turret, barrel };
+}
+
+function drawRainEnemies(a) {
+  if (!rainSprites) rainSprites = makeRainSprites();
+  for (const e of enemies) {
+    if (!e.alive || !onScreen(e.x, e.y, e.w, e.h, 30)) continue;
+    const cx = Math.round(lerp(e.px, e.x, a) + e.w / 2), bottom = Math.round(lerp(e.py, e.y, a) + e.h);
+    const dx = player.x + player.w / 2 - cx, dy = player.y + player.h / 2 - (bottom - e.h / 2);
+    const face = e.type === 'walker' ? e.dir : sign(dx) || 1;
+    const flash = e.flash > 0 ? 1 : 0;
+    let f;
+    if (e.type === 'turret') {
+      const lit = e.timer < 0.35 && Math.hypot(dx, dy) < 260 && Math.floor(time * 20) % 2;
+      f = (lit ? 2 : 0) + (e.sq < 0.95 ? 1 : 0);
+      ctx.save();
+      ctx.translate(cx, bottom - e.h + 5);
+      ctx.rotate(e.upGun ? -Math.PI / 2 : Math.atan2(dy, dx));
+      ctx.drawImage(rainSprites.barrel[lit ? 1 : 0][flash], e.sq < 0.95 ? -2 : 0, -4);
+      ctx.restore();
+    } else if (e.type === 'walker') f = Math.floor(e.t * 11) % 4;
+    else if (e.type === 'hopper') f = e.onGround ? (e.timer < 0.25 ? 1 : 0) : (e.vy < 0 ? 2 : 3);
+    else f = Math.floor(e.t * 13) % 4;
+    ctx.save();
+    ctx.translate(cx, bottom);
+    ctx.scale(face / Math.sqrt(e.sq), e.sq);
+    ctx.drawImage(rainSprites[e.type][f][flash], -14, e.type === 'flyer' ? -18 : -24);
+    ctx.restore();
+  }
+}
+
+// 冻雨人：雨针追踪最后站位，滑冲换边，回旋冰箭在墙上翻向。
+let boss4, rainItem = null;
+function resetBoss4() {
+  const left = (ROOM4.x0 + 2) * T, right = (ROOM4.x1 - 1) * T;
+  const x = right - 54, y = ROOM4.top * T + 70;
+  boss4 = {
+    state: rainOwned ? 'dead' : 'none', left, right, x, y, px: x, py: y, face: -1,
+    hp: BOSS_MAXHP, hpShown: 0, inv: 0, flash: 0, t: 0, timer: 0, turn: 0, phase: 1, shots: [],
+  };
+  rainItem = null;
+  setDoor(ROOM4.x0, false);
+  setDoor(ROOM4.x1 - 1, !rainOwned);
+}
+function hitBoss4(shot) {
+  const b = boss4;
+  if (['none', 'intro', 'dying', 'dead'].includes(b.state) || shot.hits.has(b)) return;
+  if (Math.abs(shot.x - b.x) > 16 + shot.r || shot.y + shot.r < b.y - 47 || shot.y - shot.r > b.y) return;
+  if (b.inv > 0) {
+    shot.deflected = true; shot.vx *= -0.5; shot.vy = -240; shot.life = 0.4; sfx('ding');
+    return;
+  }
+  shot.hits.add(b);
+  if (!shot.pierce) shot.life = 0;
+  b.hp = Math.max(0, b.hp - shot.dmg);
+  b.inv = DIFF.inv * DIFF.bossSpeed; b.flash = 0.09;
+  bossHalfDrop(b);
+  sfx('hit'); addShake(shot.dmg >= 4 ? 0.22 : 0.06); hitstop(shot.dmg >= 4 ? 0.06 : 0.03);
+  puff(shot.x, shot.y, 7, { color: '#ffe69c', smin: 40, smax: 150 });
+  if (!b.hp) {
+    b.state = 'dying'; b.timer = 1.25; b.boom = 0; b.shots = [];
+    hitstop(0.2); addShake(0.6);
+  } else if (b.phase === 1 && b.hp <= BOSS_MAXHP / 2) {
+    b.phase = 2; sfx('magOn');
+    showMsg('风向反转', '滑冲过后，留意身后的落冰', 1.7);
+  }
+}
+function freezeVolley(b, target, gap, delay) {
+  const y = ROOM4.top * T + 11;
+  for (let x = target - Math.ceil((target - b.left) / gap) * gap; x < b.right - 3; x += gap) {
+    if (x > b.left + 3) b.shots.push({ x, y, px: x, py: y, warn: delay, vy: 0 });
+  }
+  sfx('freeze');
+}
+function updateFrozenShots(b, dt) {
+  let sounded = false;
+  for (const q of b.shots) {
+    q.px = q.x; q.py = q.y;
+    if (q.warn > 0) {
+      q.warn -= dt;
+      if (q.warn <= 0 && !sounded) { sfx(q.vx ? 'magOff' : 'needle'); sounded = true; }
+      continue;
+    }
+    if (q.vx) {
+      q.x += q.vx * dt;
+      if (q.x <= b.left + 8 || q.x >= b.right - 8) {
+        q.x = clamp(q.x, b.left + 8, b.right - 8);
+        if (q.back) q.done = true;
+        else { q.vx *= -1.15; q.warn = 0.42; q.back = true; sfx('ding'); }
+      }
+    } else {
+      q.vy = Math.min(510, q.vy + dt * 1450); q.y += q.vy * dt;
+      if (q.y + 9 >= FLOOR_Y) q.done = true;
+    }
+    const w = q.vx ? 16 : 7, h = q.vx ? 10 : 18;
+    if (overlap(player, { x: q.x - w / 2, y: q.y - h / 2, w, h })) hurtPlayer(3, q.x);
+    if (q.done) puff(q.x, q.y, 5, { color: '#9cfaff', smin: 30, smax: 90 });
+  }
+  b.shots = b.shots.filter(q => !q.done);
+}
+function updateBoss4(dt) {
+  const b = boss4, p = player, mid = (b.left + b.right) / 2;
+  if (b.state === 'none') {
+    if (!p.dead && p.x > b.left + T && p.x < b.right) {
+      b.state = 'intro'; b.timer = 2.15;
+      setDoor(ROOM4.x0, true); sfx('slam'); addShake(0.3);
+      showMsg('冻雨人 · FROZEN MAN', '掌管「风向」的守律者', 2.25);
+    }
+    return;
+  }
+  if (b.state === 'dead') {
+    if (!rainItem) return;
+    const c = rainItem;
+    c.x = approach(c.x, mid, 125 * dt);
+    c.vy += 580 * dt; c.y = Math.min(FLOOR_Y - 14, c.y + c.vy * dt);
+    if (!p.dead && overlap(p, { x: c.x - 9, y: c.y - 9, w: 18, h: 18 })) {
+      rainItem = null; rainOwned = true;
+      setDoor(ROOM4.x0, false); setDoor(ROOM4.x1 - 1, false);
+      puff(c.x, c.y, 18, { color: '#7effef', smin: 55, smax: 170 });
+      sfx('item'); flashT = 0.2;
+      showMsg('获得规则芯片「逆流」', isTouch ? '点「逆」反转风向与箭头' : '按 Q（手柄 LB）反转风向与箭头', 4.5);
+    }
+    return;
+  }
+  b.t += dt; b.timer -= dt; b.inv -= dt; b.flash -= dt;
+  if (b.state === 'intro') {
+    if (b.y < FLOOR_Y) {
+      b.y = approach(b.y, FLOOR_Y, 175 * dt);
+      if (b.y === FLOOR_Y) { sfx('slam'); addShake(0.4); puff(b.x, b.y, 15, { color: '#aef8ff' }); }
+    }
+    const v = Math.min(BOSS_MAXHP, b.hpShown + dt * 18);
+    if (Math.floor(v) > Math.floor(b.hpShown)) sfx('tick');
+    b.hpShown = v;
+    if (b.timer <= 0) { b.state = 'idle'; b.timer = 0.45; }
+    return;
+  }
+  if (b.state === 'dying') {
+    b.boom -= dt;
+    if (b.boom <= 0) {
+      b.boom = 0.14; sfx('kill'); addShake(0.12);
+      puff(b.x + rand(-15, 15), b.y - rand(8, 45), 8, { color: '#fff6a0', smax: 130 });
+    }
+    if (b.timer <= 0) {
+      b.state = 'dead'; flashT = 0.3; hitstop(0.12); addShake(0.8);
+      for (const color of ['#ffffff', '#ffc43f', '#77e8ff'])
+        puff(b.x, b.y - 28, 18, { color, smin: 90, smax: 275, lmin: 0.4, lmax: 0.8, zmax: 4 });
+      rainItem = { x: b.x, y: b.y - 26, vy: -125 };
+    }
+    return;
+  }
+  const fast = b.phase === 2, pcx = p.x + p.w / 2;
+  if (b.state === 'idle') {
+    b.face = sign(pcx - b.x) || b.face;
+    if (b.timer <= 0) {
+      const move = b.turn++ % 3;
+      if (move === 0) {
+        b.state = 'rain'; b.timer = 1.45;
+        freezeVolley(b, pcx, fast ? 51 : 70, fast ? 0.72 : 0.95);
+      } else if (move === 1) {
+        b.state = 'warn'; b.timer = fast ? 0.62 : 0.8; b.face = b.x > mid ? -1 : 1;
+        sfx('charged');
+      } else {
+        b.state = 'aim'; b.timer = 0.6; sfx('pull');
+      }
+    }
+  } else if (b.state === 'rain') {
+    b.y = FLOOR_Y - 71 * Math.sin(Math.PI * Math.max(b.timer, 0) / 1.45);
+    if (b.timer <= 0) { b.state = 'idle'; b.timer = fast ? 0.55 : 0.9; sfx('land'); }
+  } else if (b.state === 'warn' && b.timer <= 0) {
+    b.state = 'rush'; sfx('dash'); addShake(0.2);
+  } else if (b.state === 'rush') {
+    const dest = b.face < 0 ? b.left + 54 : b.right - 54;
+    b.x = approach(b.x, dest, (fast ? 355 : 290) * dt);
+    if (b.x === dest) {
+      b.state = 'idle'; b.timer = fast ? 1.35 : 1.05; sfx('clank'); addShake(0.28);
+      if (fast) freezeVolley(b, pcx, 64, 0.75);
+    }
+  } else if (b.state === 'aim' && b.timer <= 0) {
+    const x = b.x + b.face * 24, y = FLOOR_Y - 14;
+    b.shots.push({ x, y, px: x, py: y, vx: b.face * (fast ? 247 : 205) });
+    b.state = 'return'; sfx('shoot1');
+  } else if (b.state === 'return' && !b.shots.length) {
+    b.state = 'idle'; b.timer = 0.45;
+  }
+  updateFrozenShots(b, dt);
+  if (overlap(p, { x: b.x - 14, y: b.y - 43, w: 28, h: 43 })) hurtPlayer(4, b.x);
+}
+
+// 雨披、头盔、风向标和护臂分别绘制，蓄势和滑冲时可以独立移动。
+let frozenArt;
+function makeFrozenArt() {
+  const palette = {
+    k: '#0b1228', n: '#1c2842', p: '#39496b', m: '#748bb0', s: '#c0e2f8', w: '#ffffff',
+    r: '#8b382f', o: '#d86622', a: '#ff9825', y: '#ffd331', l: '#fff592',
+    b: '#2265b3', t: '#56d7ff', e: '#abfaff', c: '#40ffdf',
+  };
+  for (const key in palette) palette[key] = rgb(palette[key]);
+  const part = rows => {
+    const normal = pixelCanvas(Math.max(...rows.map(r => r.length)), rows.length, put =>
+      rows.forEach((r, j) => [...r].forEach((k, i) => { if (palette[k]) put(i, j, palette[k]); })));
+    return [normal, tintCanvas(normal, '#fff')];
+  };
+  return {
+    vane: part([
+      '..................kk',
+      'kkk..kkk..........kekkk',
+      'kwskkkwk..........kewwekk',
+      '.ktttestkkkkkkkkkkkewwwetkk',
+      '..kttteeeeeeeeeeeeeewwwwettk',
+      '..kbbbttttttttttttttttttbkk',
+      '.kbbbkbbkkkkkkkkkkktttbkk',
+      'kbbkkkbk....kmk...ktbkk',
+      'kkk..kkk....kpk...kkk',
+      '...........kpppk',
+      '..........kkkkkkk',
+    ]),
+    hood: part([
+      '.........kkkkkkkkkk',
+      '......kkkoyyylwwllakkk',
+      '.....koayyyylllllyyyyakk',
+      '....koayyyyyyyyyyyyyyaakk',
+      '...krayyyyaaaayyyyyylllykkk',
+      '..kroyyyaorrrraayyllwwwwwllkk',
+      '..koayyaorpmmmprrroaaaaaaaook',
+      '.kroayyorpmswsmprkkkkkkkkkkk',
+      '.koaayyorkspnpskknnpppnnnnnk',
+      'kroaayyoorkpppkknnpnnnnnnnkk',
+      'kroaayyyookkkkknnkkkkkkkkkkk',
+      'kroaayyyyyooorknkkkkkkkkkkk',
+      'kroaaayyyyyyorknkkkkkkkkkkk',
+      'kroooaaayyyyaorkkkkkkkkkkkk',
+      'kroorrooaayyaaorkpmmmmmppkk',
+      '.krrrrooorrraaorksskskskmk',
+      '..kkrrroaaaorrrkpmmpmpmpk',
+      '....kkkroooorrrrkkkkkkkk',
+      '.......kkkkkkkkkkk',
+    ]),
+    coat: part([
+      '.......kkkkkkkkkkkkkkkkkk',
+      '.....kkoayyyylllyyyyyylllkk',
+      '....krooyyyyyylllllllllyyakk',
+      '...krooaaayaaaooooooooyyookk',
+      '...krrayoaaoorrrrkrkkkrrrork',
+      '...krroyoaaoaaayakmklyyyyaork',
+      '..kroaayoaaayyyyakpklyyyyyaok',
+      '..kroaayooayllllykkkyyyyyyaok',
+      '..kroaayoaaywpwsykckyyyyyyaork',
+      '.krooaayoaaymsmmykkkyyyyyyyaok',
+      '.kroaayyoaayyyyyykkkyyyylyyaok',
+      '.kroayyoaayyyyyyakpklyyylyyaork',
+      'krooaayoaayyyyyyakmkyyyylyyyaok',
+      'kroaayoaayyyyaaaykkkyyyyyaayaok',
+      'krrooyoaayyaaorrrkckyaaaorrroak',
+      'krpommoomsssmmpprkkkysmmmpprrok',
+      'kpmpsmmswwwwwwwskkkkswwwwwwssmk',
+      'kmspmmpssssssssmkpkpssssssssspk',
+      'krrooaaoaaaaaaookmkoaaaaaaaoork',
+      '.krrrooorrroooorkkkroooorrrrkk',
+      '..kkkrrrrrrrrrkk...kkkkkkkkk',
+      '.....kkkkkkkkk',
+    ]),
+    boot: part([
+      '.kkkkkkkkk',
+      '.kpmmpnnpk',
+      '.knpppnnnk',
+      'kmmssssmpkk',
+      'kpsppppmpskk',
+      'kmpktkpppmpkkk',
+      'kpppkpnnpppsssk',
+      'knnnnnnnpppmmmkk',
+      'kbteeeeeeeeeetbk',
+      'kkbbbbbbbbbbbbkk',
+      '..kkkkkkkkkkkk',
+    ]),
+    cuff: part([
+      '....kkkkkkkk',
+      '..kkalylyyaokk',
+      '.kayylllllyaokk',
+      'koyyyyyyyyyaaok',
+      'koayyoaaaayaaok',
+      'kroaorrrooaaoork',
+      'kropmmmmpproork',
+      'kkpmsssssmpkkk',
+      '.knpmppppmnnkk',
+      '.kpppnnnppmmmk',
+      '.kmpkkppknppmk',
+      '.kppnnppknnnk',
+      '..kknknnkkkk',
+      '....kkkk',
+    ]),
+    cannon: part([
+      '...kkkkkkkk',
+      '.kkayylllaokk...kkk',
+      'koyyylwwlyyakk.kmsmk',
+      'koyyyyyyyyyaokkmssmk',
+      'kroaoyyyyyyookkpsppk',
+      'krrrroaaaaoorppmnkpk',
+      '.kpppkkrrkkkpptenkpk',
+      '.kmsmmpppppmsteenkpk',
+      '..kmssmmpnppssteekpk',
+      '..kmpnmpnnnpppttnkpk',
+      '...kppppnnnnnpppnkpk',
+      '....kkppnnnnnkkpmppk',
+      '......kkkkkkk.kpmpk',
+      '...............kkk',
+    ]),
+    arrow: part([
+      '..........kk',
+      'kkk.......keekk',
+      'kwekkkkkkkkeewwkk',
+      '.kewwwwwwweewwwwtkk',
+      '..keeeeeeeeeewwwetbk',
+      '..kttttttttttttttbkk',
+      '.ktbkkkkkkktttbkk',
+      'kkk.......ktbkk',
+      '..........kk',
+    ]),
+  };
+}
+function drawBoss4(a) {
+  const b = boss4;
+  if (b.state === 'none' || (b.state === 'dead' && !rainItem)) return;
+  if (!frozenArt) frozenArt = makeFrozenArt();
+  const f = frozenArt;
+  ctx.save();
+  const rect = (color, x, y, w, h) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  if (rainItem) {
+    ctx.translate(Math.round(rainItem.x), Math.round(rainItem.y + Math.sin(time * 5) * 2));
+    rect('#79ffe633', -12, -12, 24, 24); rect('#09192f', -9, -9, 18, 18); rect('#79ffe6', -7, -7, 14, 14);
+    for (let i = 0; i < 2; i++) {
+      rect('#113359', -5, -3, 9, 2); rect('#113359', 2, -5, 2, 5); rect('#113359', 4, -4, 1, 3);
+      ctx.rotate(Math.PI);
+    }
+    ctx.restore();
+    return;
+  }
+  const x = Math.round(lerp(b.px, b.x, a)), y = Math.round(lerp(b.py, b.y, a));
+  const white = +(b.flash > 0 || (b.state === 'dying' && Math.floor(time * 15) % 2));
+  const rush = b.state === 'rush', warn = b.state === 'warn', aim = b.state === 'aim';
+  const lift = b.y < FLOOR_Y, wind = b.phase === 2 ? '#ff6b5c' : '#4cffe0';
+  if (warn) {
+    rect('#ff6b4829', b.left, FLOOR_Y - 38, b.right - b.left, 38);
+    for (let i = 22; i < b.right - b.left - 94; i += 36) {
+      const tx = x + b.face * (i + Math.floor(b.t * 108) % 36);
+      for (let j = -6; j <= 6; j++)
+        rect('#ffbf54', tx - Math.abs(j) * b.face, FLOOR_Y - 17 + j, 4, 1);
+    }
+  }
+  rect('#04122288', x - 21, FLOOR_Y - 1, 42, 3);
+  ctx.save(); ctx.translate(x, y); ctx.scale(b.face, 1);
+  if (rush) for (let i = 0; i < 6; i++)
+    rect(i % 2 ? '#adffff99' : '#40d9ff88', -25 - (i * 17 + Math.floor(b.t * 255)) % 46, -5 - i * 6, 42, 2);
+  rect(white ? '#fff' : '#1c2842', rush ? -19 : -10, -16, rush ? 24 : 18, 10);
+  ctx.drawImage(f.boot[white], rush ? -23 : -14, lift ? -15 : -11);
+  ctx.drawImage(f.boot[white], 2, -11);
+  const bob = lift ? -2 : rush ? 6 : warn ? 4 : Math.round(Math.sin(b.t * 5));
+  ctx.translate(rush ? 8 : warn ? -5 : 0, bob);
+  rect(white ? '#fff' : '#1c2842', -6, -35, 15, 6);
+  ctx.drawImage(f.coat[white], -16, -31);
+  ctx.drawImage(f.cuff[white], -20, -27 + (rush ? -3 : -bob));
+  ctx.drawImage(f.vane[white], -15, -59);
+  ctx.drawImage(f.hood[white], -13, -50);
+  if (!white) {
+    rect(wind, 4, -40, 4, 4); rect(wind, 11, -40, 2, 4);
+    rect('#ffffff', 6, -39, 2, 2); rect('#ffffff', 12, -39, 1, 2);
+    rect('#0b1228', 4, -40, 2, 1); rect('#0b1228', 7, -39, 1, 1);
+    if (b.phase === 2) rect('#ff6558', -13, -55, 22, 2);
+  }
+  if (b.state === 'rain') {
+    rect(white ? '#fff' : '#1c2842', 11, -26, 10, 7);
+    rect(white ? '#fff' : '#748bb0', 12, -25, 6, 2);
+    ctx.translate(21, -21); ctx.rotate(-Math.PI / 2); ctx.drawImage(f.cannon[white], 0, -6);
+    rect('#ceffff', 20, -1, 12, 2);
+  } else {
+    ctx.drawImage(f.cannon[white], rush || aim ? 10 : 6, rush ? -31 : -23);
+    if (aim) {
+      const r = Math.round(4 + 3 * Math.abs(Math.sin(15 * b.t)));
+      rect('#56e6ff77', 30 - r, -16 - r, r * 2, r * 2); rect('#ffffff', 28, -18, 4, 4);
+    }
+  }
+  ctx.restore();
+  for (const q of b.shots) {
+    const sx = Math.round(lerp(q.px, q.x, a)), sy = Math.round(lerp(q.py, q.y, a));
+    ctx.save(); ctx.translate(sx, sy);
+    if (q.vx) {
+      ctx.scale(sign(q.vx), 1);
+      if (q.back) rect('#ff995d99', -13, -7, 26, 14);
+      if (q.warn > 0) for (let i = 15; i < 88; i += 7) rect('#ffc45c', i, -1, 4, 2);
+      ctx.drawImage(f.arrow[0], -10, -4);
+    } else {
+      if (q.warn > 0) {
+        rect('#ff6d5133', -6, 8, 12, FLOOR_Y - sy - 8);
+        for (let i = 14; i < FLOOR_Y - sy; i += 9) rect('#ffb573bb', -1, i, 2, 5);
+        rect('#ff7455', -7, FLOOR_Y - sy - 3, 14, 3);
+      }
+      ctx.rotate(Math.PI / 2); ctx.drawImage(f.arrow[0], -10, -4);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// =====================================================================
 //  关卡（用代码搭建，方便修改）
 //  '#' 实心  '-' 单向平台  '^' 尖刺
 // =====================================================================
-const STAGE = /function/.test(location.hash) ? 'function' : 'frost';   // 关卡选择：#function = 第二关
-const W = STAGE === 'function' ? 300 : 392, H = 26;
+const STAGE = location.hash === '#rain' ? 'rain' : /function/.test(location.hash) ? 'function' : 'frost';
+const W = { frost: 392, function: 300, rain: 348 }[STAGE], H = 26;
 const map = [...Array(H)].map(() => Array(W).fill('.'));
 function fill(x, y, w, h, c = '#') {
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++)
@@ -684,13 +1750,15 @@ fill(354, 17, 29, 2, '~');                            // 悬在空中的水（�
 fill(357, 22, 26, 4, '.');                            // 大坑（冰下留 3 格落脚处）
 fill(W - 2, 0, 2, 22);
 GOAL = { x: 386 * T, y: 18 * T, w: 2 * T, h: 4 * T };
-} else buildFunctionStage();
+} else if (STAGE === 'function') buildFunctionStage();
+else buildRainStage();
 const FLOOR_Y = 22 * T;
 const RX0 = (ROOM.x0 + 2) * T, RX1 = (ROOM.x1 - 1) * T;   // Boss 房内部左右边界（像素）
 function setDoor(tx, closed) { for (let j = 18; j < 22; j++) for (let i = tx; i < tx + 2; i++) if (i >= 0 && i < W) map[j][i] = closed ? 'D' : '.'; }
 
 function tileAt(tx, ty) {
   if (tx < 0 || tx >= W) return '#';
+  if (ty < 0 && STAGE === 'rain') return '#';  // 防止蹬墙翻过气象台屋顶
   if (ty < 0 || ty >= H) return '.';
   return map[ty][tx];
 }
@@ -1190,7 +2258,7 @@ function musicDirector() {
   const LV = STAGE === 'function' ? 'func' : 'level', BS = STAGE === 'function' ? 'funcBoss' : 'boss';
   const act = b => b && b.state !== 'none' && b.state !== 'dead';
   let want = LV;
-  for (const b of [boss, boss2, boss3]) if (act(b)) { want = BS; musicBossRef = b; break; }
+  for (const b of [boss, boss2, boss3, boss4]) if (act(b)) { want = BS; musicBossRef = b; break; }
   const now = Music.name();
   if (now === BS && want === LV && musicBossRef && musicBossRef.state === 'dead') { musicBossRef = null; Music.victory(LV); return; }
   if (now !== 'victory' || want === BS) Music.play(want);
@@ -1286,6 +2354,7 @@ function makePlayer(x, y) {
 function makeEnemy(type, tx, ty) {
   const D = { walker: [20, 16, 3], hopper: [18, 20, 2], flyer: [18, 12, 2], turret: [20, 18, 4] }[type];
   const e = { type, w: D[0], h: D[1], maxhp: D[2], spawnTx: tx, spawnTy: ty };
+  if (STAGE === 'rain' && type === 'turret' && ty === 21) e.upGun = true;
   resetEnemy(e);
   return e;
 }
@@ -1297,6 +2366,10 @@ function resetEnemy(e) {
 }
 function restartAll() {
   checkpoint = 0; runTime = 0; goalReached = false;
+  if (STAGE === 'rain') {
+    rainOwned = rainOn = false;
+    for (const b of bolts) b.taken = false;
+  }
   chipOwned = false; chipOn = false; chipItem = null;
   magOwned = false; magOn = false;
   funcOwned = false; funcOn = false; funcItem = null; curveT = 0;
@@ -1313,6 +2386,11 @@ function respawn(full) {
   resetBoss();
   resetBoss2();
   resetBoss3();
+  if (STAGE === 'rain') {
+    resetBoss4();
+    msg = null; pendingToggle = false; particles = []; hitstopT = shakeT = flashT = 0;
+    for (const s of springs) s.kick = 0;
+  }
   iceMode = chipOn; freezeWave = null;
   snapCamera();
 }
@@ -1363,6 +2441,8 @@ function updatePlayer(dt) {
   const onIce = p.onGround && !p.ceil && iceMode && rowHas(footRow, p.x, p.w, '~') && !rowHas(footRow, p.x, p.w, '#');
   const wMul = p.inWater ? 0.72 : 1;
   const ix = ctrl ? (held('right') ? 1 : 0) - (held('left') ? 1 : 0) : 0;
+
+  if (STAGE === 'rain') rainClimb(p, dt, ctrl);
 
   // ---- 贴墙检测（2px 容差） ----
   p.wallDir = 0;
@@ -1505,6 +2585,7 @@ function updatePlayer(dt) {
   }
   if (magOn && p.wallSliding && magneticWall(p)) p.vy = Math.min(p.vy, 1);   // 磁性墙：贴住不滑
 
+  if (STAGE === 'rain') rainMotion(p, dt);
   // ---- 移动与碰撞 ----
   const wasGround = p.onGround, fallVy = p.vy, prevBottom = p.y + p.h, prevFx = p.x + p.w / 2;
   if (moveX(p, p.vx * dt) && p.dashing > 0) p.dashing = 0;
@@ -1601,9 +2682,15 @@ function updatePlayer(dt) {
 
   // ---- 存档点 / 终点 ----
   for (let i = checkpoint + 1; i < checkpoints.length; i++) {
-    if (p.x > checkpoints[i].x) { checkpoint = i; sfx('check'); puff(checkpoints[i].x + 4, checkpoints[i].y - 30, 14, { color: '#81c784', smax: 100 }); }
+    if (p.x > checkpoints[i].x && (STAGE !== 'rain' || p.y + p.h <= checkpoints[i].y + T)) { checkpoint = i; sfx('check'); puff(checkpoints[i].x + 4, checkpoints[i].y - 30, 14, { color: '#81c784', smax: 100 }); }
   }
-  if (!goalReached && overlap(p, GOAL)) { goalReached = true; goalTime = runTime; sfx('check'); addShake(0.3); }
+  if (!goalReached && overlap(p, GOAL)) {
+    goalReached = true; goalTime = runTime; sfx('check'); addShake(0.3);
+    if (STAGE === 'rain') {
+      const color = boltCount() === bolts.length ? '#ffe194' : '#75ffe2';
+      puff(GOAL.x + T, GOAL.y, 36, { color, smax: 135, grav: 300, lmin: 0.5, lmax: 1.2 });
+    }
+  }
 }
 
 function fire(lvl) {
@@ -1691,6 +2778,12 @@ function updateEnemy(e, dt) {
     if (moveY(e, e.vy * dt) === 'floor') e.vy = 0;
     e.onGround = e.vy >= 0 && grounded(e);
     if (e.onGround && !was) { e.sq = 0.65; dust(ecx, e.y + e.h, 3); }
+  } else if (STAGE === 'rain' && e.type === 'flyer') {
+    // 雪花在各自的楼层巡航，收起冰刺后俯冲到射线高度，再升回原位。
+    const dive = Math.max(0, Math.sin(e.t * 2.5));
+    const span = e.spawnTy === 3 ? 22 : e.spawnTy === 14 ? 28 : 52;
+    e.x = e.spawnTx * T + (T - e.w) / 2 + Math.sin(e.t * 1.8) * 28;
+    e.y = e.baseY + dive * span;
   } else if (e.type === 'flyer') {
     const chase = dist < 240;
     e.vx = approach(e.vx, chase ? sign(dx) * 62 : Math.sin(e.t * 0.8) * 30, 140 * dt);
@@ -1702,7 +2795,7 @@ function updateEnemy(e, dt) {
     e.timer -= dt;
     if (e.timer <= 0 && dist < 260) {
       e.timer = 1.7;
-      const a = Math.atan2(dy, dx), s = 150;
+      const a = e.upGun ? -Math.PI / 2 : Math.atan2(dy, dx), s = 150;
       const bx = ecx + Math.cos(a) * 10, by = e.y + 5 + Math.sin(a) * 10;
       ebullets.push({ x: bx, y: by, px: bx, py: by, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: 3.5, life: 4 });
       e.sq = 0.75; sfx('ebullet');
@@ -1725,7 +2818,7 @@ function damageEnemy(e, dmg, dirX) {
     puff(cx - dirX * e.w / 2, cy, 5, { angle: dirX > 0 ? Math.PI : 0, spread: 0.8, color: '#fff59d', smin: 40, smax: 140, lmin: 0.08, lmax: 0.2 });
   }
 }
-const ENEMY_COL = { walker: '#e0883a', hopper: '#9ccc65', flyer: '#ba68c8', turret: '#ef5350' };
+const ENEMY_COL = STAGE === 'rain' ? { walker: '#ffbf38', hopper: '#ff5067', flyer: '#66efff', turret: '#bdf76a' } : { walker: '#e0883a', hopper: '#9ccc65', flyer: '#ba68c8', turret: '#ef5350' };
 
 // =====================================================================
 //  规则：霜钟（水 ⇄ 冰）
@@ -2126,6 +3219,7 @@ function teleport(i) {
   if (i >= checkpoints.length) return;
   checkpoint = i;
   if (STAGE === 'frost') { chipOwned = i >= 5; magOwned = i >= 8; }   // 已越过霜钟守卫 / 磁暴裁缝
+  else if (STAGE === 'rain') { rainOwned = checkpoints[i].x > ROOM4.x1 * T; rainOn = false; }
   else { funcOwned = i >= 6; if (!funcOwned) funcOn = false; funcItem = null; }   // 已越过函数怪
   if (!chipOwned) chipOn = false;
   if (!magOwned) magOn = false;
@@ -2419,6 +3513,7 @@ function updateBullets(dt) {
         if (!b.pierce) { b.life = 0; break; }
       }
     }
+    if (b.life > 0 && STAGE === 'rain') hitBoss4(b);
     if (b.life > 0 && STAGE === 'function' && boss3Fighting() && !b.hits.has(boss3)) {
       if (Math.abs(b.x - boss3.x) < 18 + b.r && b.y + b.r > boss3.y - 28 && b.y - b.r < boss3.y + 30) {
         if (boss3.inv > 0) { b.deflected = true; b.vx = -b.vx * 0.5; b.vy = -240; b.life = 0.4; sfx('ding'); }
@@ -2480,6 +3575,7 @@ function updateParticles(dt) {
 // =====================================================================
 let viewW = 400;
 function lockRoom() {
+  if (boss4 && boss4.state !== 'none' && !rainOwned) return ROOM4;
   if (boss && boss.state !== 'none' && !(boss.state === 'dead' && chipOwned)) return ROOM;
   if (boss2 && boss2.state !== 'none' && !(boss2.state === 'dead' && magOwned)) return ROOM2;
   if (STAGE === 'function' && boss3 && boss3.state !== 'none' && !(boss3.state === 'dead' && funcOwned)) return ROOM3;
@@ -2538,10 +3634,16 @@ function step(dt) {
   boss.px = boss.x; boss.py = boss.y;
   boss2.px = boss2.x; boss2.py = boss2.y;
   boss3.px = boss3.x; boss3.py = boss3.y;
+  if (boss4) { boss4.px = boss4.x; boss4.py = boss4.y; }
 
   if (hitstopT > 0) { hitstopT -= dt; return; }
 
-  if (pendingToggle) { pendingToggle = false; if (STAGE === 'function') toggleFunc(); else toggleChip(); }
+  if (pendingToggle) {
+    pendingToggle = false;
+    if (STAGE === 'rain') toggleRain();
+    else if (STAGE === 'function') toggleFunc();
+    else toggleChip();
+  }
   if (pendingMag) { pendingMag = false; toggleMag(); }
   if (bossFreezeT > 0) {
     bossFreezeT -= dt;
@@ -2552,6 +3654,10 @@ function step(dt) {
   if (!goalReached) runTime += dt;
   updateCurves(dt);
   updatePlayer(dt);
+  if (STAGE === 'rain') {
+    updateRainStage(dt);
+    updateBoss4(dt * DIFF.bossSpeed);
+  }
   for (const e of enemies) updateEnemy(e, dt);
   updateBoss(dt * DIFF.bossSpeed);
   updateBossProj(dt * DIFF.bossSpeed);
@@ -2627,6 +3733,7 @@ const AC = {
 };
 let levelCv = null, iceTopCv, iceInCv, doorCv, farCv, midCv;
 function buildArt() {
+  if (STAGE === 'rain') return buildRainArt();
   const isRock = (tx, ty) => tx < 0 || tx >= W ? true : ty < 0 || ty >= H ? false : map[ty][tx] === '#';
   const air = (tx, ty) => tx >= 0 && tx < W && ty >= 0 && ty < H && map[ty][tx] === '.';
   // 每个实心块离“空气”的距离（0~3），用于让地形内部变暗、表面突出
@@ -2804,6 +3911,7 @@ function drawLayer(cv, fx, fy, cx, cy, yOff) {
   for (let x = x0; x < cx + viewW; x += w) ctx.drawImage(cv, Math.round(x), Math.round(y));
 }
 function drawBackground(cx, cy) {
+  if (STAGE === 'rain') return drawRainBackground(cx, cy);
   if (STAGE === 'function') return drawFunctionBackground(cx, cy);
   const g = ctx.createLinearGradient(0, cy, 0, cy + VIEW_H);
   g.addColorStop(0, '#111827'); g.addColorStop(1, '#2a3a5e');
@@ -2830,6 +3938,7 @@ function drawTiles(cx, cy) {
   }
 }
 function drawSnow(cx, cy, rdt) {
+  if (STAGE === 'rain') return drawRainWeather(cx, cy, rdt, rainOn ? 1 : -1);
   let dx = cx - snowCamX, dy = cy - snowCamY;
   snowCamX = cx; snowCamY = cy;
   if (Math.abs(dx) > 60 || Math.abs(dy) > 60) dx = dy = 0;
@@ -2885,6 +3994,7 @@ heroImg.src = HERO_SRC;
 // 帧：0 站立 1 呼吸 2-7 跑步循环 8 上升 9 下落 10 冲刺 11 滑墙 12 受伤
 function heroFrame(p) {
   if (p.hurt > 0) return 12;
+  if (p.ladder) return Math.floor(p.y / 7) % 2 ? 11 : 8;
   if (p.wallSliding) return 11;
   if (p.dashing > 0) return 10;
   if (!p.onGround) return p.vy < 0 ? 8 : 9;
@@ -2906,7 +4016,7 @@ function drawPlayer(a) {
     drawHeroSprite(heroTints.ghost, g.fr, g.x + p.w / 2, g.y + p.h, g.f, g.sx, g.sy, 0);
   }
   ctx.globalAlpha = 1;
-  if (p.iframes > 0 && p.hurt <= 0 && Math.floor(p.iframes * 24) % 2 === 0) return;
+  if (p.iframes > 0 && p.hurt <= 0 && Math.floor(p.iframes * 24) % 2 === 0 && startEl.style.display === 'none') return;
   const x = lerp(p.px, p.x, a) + p.w / 2, y = lerp(p.py, p.y, a) + p.h;
   const face = p.wallSliding ? -p.wallDir : p.facing;
   let tint = heroTints.normal;
@@ -2945,6 +4055,7 @@ for (const [k, src] of Object.entries(SPR_SRC)) {
 }
 const EN_FRAME = { walker: [28, 20], hopper: [22, 24], flyer: [28, 18] };
 function drawEnemies(a) {
+  if (STAGE === 'rain') return drawRainEnemies(a);
   for (const e of enemies) {
     if (!e.alive) continue;
     const x = lerp(e.px, e.x, a), y = lerp(e.py, e.y, a);
@@ -2993,6 +4104,13 @@ function drawBullets(a) {
   }
   for (const b of ebullets) {
     const x = lerp(b.px, b.x, a), y = lerp(b.py, b.y, a);
+    if (STAGE === 'rain') {
+      ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.rotate(Math.atan2(b.vy, b.vx));
+      ctx.fillStyle = '#ff6971'; ctx.fillRect(-7, -2, 10, 4);
+      for (let i = -4; i <= 4; i++) ctx.fillRect(0, i, 6 - Math.abs(i), 1);
+      ctx.fillStyle = '#ffecca'; ctx.fillRect(-5, -1, 9, 1); ctx.restore();
+      continue;
+    }
     ctx.fillStyle = Math.floor(time * 16) % 2 ? '#ff8a80' : '#ffcdd2';
     ctx.beginPath(); ctx.arc(x, y, b.r, 0, Math.PI * 2); ctx.fill();
   }
@@ -3027,6 +4145,7 @@ function drawWorldDecor() {
     ctx.beginPath(); ctx.moveTo(c.x + 2, c.y - 32); ctx.lineTo(c.x + 14, c.y - 28 + wv); ctx.lineTo(c.x + 2, c.y - 23); ctx.fill();
   });
   // 终点门
+  if (STAGE === 'rain') return drawPortExit();
   ctx.fillStyle = goalReached ? '#81c784' : '#4a4f5c';
   ctx.fillRect(GOAL.x, GOAL.y, 3, GOAL.h); ctx.fillRect(GOAL.x + GOAL.w - 3, GOAL.y, 3, GOAL.h); ctx.fillRect(GOAL.x, GOAL.y, GOAL.w, 3);
   ctx.globalAlpha = 0.15 + 0.1 * Math.sin(time * 4);
@@ -3047,7 +4166,7 @@ function drawHUD(fps) {
     ctx.fillRect(10, 10 + (MAXHP - 1 - i) * 4, 6, 3);
   }
   // Boss 血条
-  const hb = boss.state !== 'none' && boss.state !== 'dead' ? boss : boss2.state !== 'none' && boss2.state !== 'dead' ? boss2 : boss3.state !== 'none' && boss3.state !== 'dead' ? boss3 : null;
+  const hb = [boss, boss2, boss3, boss4].find(b => b && b.state !== 'none' && b.state !== 'dead');
   if (hb) {
     const hp = hb.state === 'intro' ? Math.floor(hb.hpShown) : hb.hp;
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(22, 8, 10, BOSS_MAXHP * 2.3 + 4);
@@ -3060,14 +4179,21 @@ function drawHUD(fps) {
   const sy0 = 16 + MAXHP * 4;
   ctx.font = '7px system-ui,"PingFang SC","Microsoft YaHei",sans-serif';
   ctx.textAlign = 'center';
-  for (let k = 0; k < 2; k++) {
+  const slots = STAGE === 'rain' ? [['逆', rainOwned, rainOn, '#78ffe0']] :
+    STAGE === 'function' ? [['函', funcOwned, funcOn, '#ffd166']] :
+    [['霜', chipOwned, chipOn, '#81d4fa'], ['磁', magOwned, magOn, '#ffb070']];
+  for (let k = 0; k < slots.length; k++) {
     const sx0 = 8, syk = sy0 + k * 14;
-    const has = STAGE === 'function' ? (k === 0 && funcOwned) : (k === 0 ? chipOwned : magOwned), on = STAGE === 'function' ? funcOn : (k === 0 ? chipOn : magOn);
-    ctx.fillStyle = has ? (on ? (STAGE === 'function' ? '#ffd166' : k === 0 ? '#81d4fa' : '#ffb070') : '#37474f') : 'rgba(0,0,0,0.4)';
+    const [label, has, on, color] = slots[k];
+    ctx.fillStyle = has ? (on ? color : '#37474f') : 'rgba(0,0,0,0.4)';
     ctx.fillRect(sx0, syk, 11, 11);
     ctx.strokeStyle = has && on ? '#ffffff' : '#4a4f5c'; ctx.lineWidth = 0.6; ctx.strokeRect(sx0, syk, 11, 11);
     ctx.fillStyle = has ? (on ? '#1a1020' : '#90a4ae') : '#4a4f5c';
-    ctx.fillText(has ? (STAGE === 'function' ? '函' : k === 0 ? '霜' : '磁') : '·', sx0 + 5.5, syk + 8.5);
+    ctx.fillText(has ? label : '·', sx0 + 5.5, syk + 8.5);
+  }
+  if (STAGE === 'rain') {
+    ctx.fillStyle = '#071426bb'; ctx.fillRect(8, sy0 + 14, 38, 12);
+    ctx.fillStyle = '#ffe194'; ctx.fillText('螺丝 ' + boltCount() + '/' + bolts.length, 27, sy0 + 23);
   }
   if (chipOn && magOn) {                                   // 双芯片组合提示
     ctx.fillStyle = `rgba(197,140,255,${0.6 + 0.3 * Math.sin(time * 4)})`;
@@ -3077,16 +4203,28 @@ function drawHUD(fps) {
   // 信息
   ctx.font = '7px ui-monospace,Menlo,Consolas,monospace';
   ctx.textAlign = 'right';
+  const vw = viewW, infoX = STAGE === 'rain' && isTouch ? vw - 60 * dpr / scale : vw;
+  if (STAGE === 'rain') {
+    ctx.fillStyle = '#071426c9';
+    ctx.fillRect(infoX - 68, 5, 64, 22);
+    ctx.fillStyle = '#8deee2'; ctx.fillText('冻雨港　' + DIFF.name, infoX - 8, 23);
+  }
   ctx.fillStyle = '#c9ced8';
-  const vw = viewW;
-  ctx.fillText(`TIME ${runTime.toFixed(2)}`, vw - 8, 14);
-  ctx.fillStyle = '#7a8090'; ctx.fillText(`难度 ${DIFF.name}`, vw - 8, 42);
-  ctx.fillStyle = '#7a8090';
-  ctx.fillText(`速度 ${Math.abs(p.vx).toFixed(0).padStart(3)}  ${fps}fps`, vw - 8, 24);
-  const st = p.dead ? '' : p.dashing > 0 ? '冲刺' : p.wallSliding ? '滑墙' : p.dashJump ? '冲刺跳' : !p.onGround ? '空中' : Math.abs(p.vx) > 5 ? '奔跑' : '站立';
-  ctx.fillText(st, vw - 8, 33);
+  ctx.fillText(`TIME ${runTime.toFixed(2)}`, infoX - 8, 14);
+  if (STAGE !== 'rain') {
+    ctx.fillStyle = '#7a8090'; ctx.fillText(`难度 ${DIFF.name}`, vw - 8, 42);
+    ctx.fillText(`速度 ${Math.abs(p.vx).toFixed(0).padStart(3)}  ${fps}fps`, vw - 8, 24);
+    const st = p.dead ? '' : p.dashing > 0 ? '冲刺' : p.wallSliding ? '滑墙' : p.dashJump ? '冲刺跳' : !p.onGround ? '空中' : Math.abs(p.vx) > 5 ? '奔跑' : '站立';
+    ctx.fillText(st, vw - 8, 33);
+  }
   ctx.textAlign = 'left';
-  if (showHint) {
+  if (showHint && STAGE === 'rain') {
+    if (!isTouch) {
+      const hint = rainOwned ? 'Q 反转风向' : '↑ ↓ 爬梯';
+      ctx.fillStyle = '#071426c9'; ctx.fillRect(6, VIEW_H - 17, 195, 13);
+      ctx.fillStyle = '#c2d9eb'; ctx.fillText(hint + '　Z 跳跃　X 射击　C 冲刺　R 重试　H 隐藏', 10, VIEW_H - 8);
+    }
+  } else if (showHint) {
     ctx.fillStyle = 'rgba(200,205,215,0.55)';
     ctx.fillText('Tab 调参  Q/E 芯片  1~0 传送  R 存档  T 重来  M 静音  N 音乐  H 隐藏', 24, VIEW_H - 8);
   }
@@ -3094,7 +4232,7 @@ function drawHUD(fps) {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(vw / 2 - 90, 34, 180, 34);
     ctx.fillStyle = '#81c784'; ctx.font = 'bold 11px system-ui,"PingFang SC",sans-serif';
-    ctx.fillText('原型关卡完成！', vw / 2, 49);
+    ctx.fillText(STAGE === 'rain' ? '冻雨港通过！　金螺丝 ' + boltCount() + '/' + bolts.length : '原型关卡完成！', vw / 2, 49);
     ctx.fillStyle = '#c9ced8'; ctx.font = '7px system-ui,"PingFang SC",sans-serif';
     ctx.fillText(`用时 ${goalTime.toFixed(2)} 秒　按 T 再挑战`, vw / 2, 61);
     ctx.textAlign = 'left';
@@ -3143,6 +4281,7 @@ function render(a, rdt) {
   drawBackground(cx, cy);
   drawWorldDecor();
   drawTiles(cx, cy);
+  if (STAGE === 'rain') drawRainMachines();
   drawCurves(cx);
   drawEnemies(a);
   drawBoss(a);
@@ -3150,6 +4289,7 @@ function render(a, rdt) {
   drawChipItem();
   drawMagItem();
   drawBoss3(a);
+  if (STAGE === 'rain') drawBoss4(a);
   drawFuncItem();
   drawPlayer(a);
   drawBullets(a);
@@ -3173,7 +4313,7 @@ function frame(now) {
   pollGamepad();
   acc += dt;
   while (acc >= STEP) {
-    step(STEP);
+    if (STAGE !== 'rain' || startEl.style.display === 'none') step(STEP);
     acc -= STEP;
     for (const a of ACTIONS) pressed[a] = false;
   }
@@ -3246,8 +4386,18 @@ document.querySelectorAll('#start [data-s]').forEach(btn => {
   });
 });
 
+if (STAGE !== 'frost') {
+  document.getElementById('stageHint').textContent = STAGE === 'rain' ?
+    '↑ ↓ 爬梯　踩弹簧弹起　打败冻雨人后按 Q 反转风向' : '打败函数怪后按 Q 定格曲线与激光';
+  document.getElementById('tchip').textContent = STAGE === 'rain' ? '逆' : '函';
+  document.getElementById('tmag').style.display = 'none';
+}
 const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 if (isTouch) {
+  if (STAGE === 'rain') {
+    for (const s of signs) s.text = s.text.replace('按 Q', '点「逆」');
+    document.getElementById('stageHint').textContent = '摇杆上下爬梯　踩弹簧弹起　打败冻雨人后点「逆」反转风向';
+  }
   document.getElementById('touch').style.display = 'block';
   const pad = document.getElementById('pad'), knob = document.getElementById('knob');
   let padId = null;
@@ -3284,7 +4434,10 @@ restartAll();
 buildArt();
 requestAnimationFrame(frame);
 // 暴露给测试脚本
-window.__game = { get boss3() { return boss3; }, get funcOn() { return funcOn; }, get funcOwned() { return funcOwned; }, get funcItem() { return funcItem; }, hurtBoss3(d) { damageBoss3(d, 1); }, get curveT() { return curveT; }, get boss2() { return boss2; }, get magOn() { return magOn; }, get magOwned() { return magOwned; }, get magItem() { return magItem; }, hurtBoss2(d) { damageBoss2(d, 1); }, teleport(i) { teleport(i); }, mag() { pendingMag = true; }, get boss() { return boss; }, get iceMode() { return iceMode; }, get chipOwned() { return chipOwned; }, get chipOn() { return chipOn; }, get chipItem() { return chipItem; }, toggle() { pendingToggle = true; }, hurtBoss(d) { damageBoss(d, 1); }, get player() { return player; }, get enemies() { return enemies; }, P, step, kb, pressed, setSrc, STEP };
+window.__game = {
+  get boss4() { return boss4; }, get rainOwned() { return rainOwned; }, get rainOn() { return rainOn; },
+  get checkpoint() { return checkpoint; }, get goalReached() { return goalReached; }, get bolts() { return boltCount(); },
+  get boss3() { return boss3; }, get funcOn() { return funcOn; }, get funcOwned() { return funcOwned; }, get funcItem() { return funcItem; }, hurtBoss3(d) { damageBoss3(d, 1); }, get curveT() { return curveT; }, get boss2() { return boss2; }, get magOn() { return magOn; }, get magOwned() { return magOwned; }, get magItem() { return magItem; }, hurtBoss2(d) { damageBoss2(d, 1); }, teleport(i) { teleport(i); }, mag() { pendingMag = true; }, get boss() { return boss; }, get iceMode() { return iceMode; }, get chipOwned() { return chipOwned; }, get chipOn() { return chipOn; }, get chipItem() { return chipItem; }, toggle() { pendingToggle = true; }, hurtBoss(d) { damageBoss(d, 1); }, get player() { return player; }, get enemies() { return enemies; }, P, step, kb, pressed, setSrc, STEP };
 </script>
 </body>
 </html>
